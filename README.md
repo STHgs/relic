@@ -35,7 +35,7 @@ relic 取自《赛博朋克 2077》里承载 Johnny Silverhand 人格印记（en
 2. **解压前**右键 zip → 属性 → 勾选“解除锁定”（否则解压出的脚本会被 SmartScreen 拦）；
 3. 解压，双击 `relic-setup.cmd`；
 4. 脚本自动完成：检查 Node ≥ 20 与 Git（缺失则用 winget 安装）→ clone 引擎到
-   `%USERPROFILE%\.relic\engine` → `npm install` → 启动浏览器向导。任一步失败，窗口会停住显示原因，
+   `%USERPROFILE%\.relic\engine` → `npm ci` → 启动浏览器向导。任一步失败，窗口会停住显示原因，
    不会闪退。
 
 向导结束后部署即完成；以后从开始菜单「relic 控制台」启动控制台（按需启动，关窗口即停，
@@ -52,7 +52,7 @@ cd ~/.relic/engine
 ```powershell
 # Windows（PowerShell）
 git clone https://github.com/STHgs/relic.git "$env:USERPROFILE\.relic\engine"
-cd "$env:USERPROFILE\.relic\engine"; npm install; npm run wizard
+cd "$env:USERPROFILE\.relic\engine"; npm ci; npm run wizard
 ```
 
 > 已用旧布局（`~/.config/relic`、`~/.config/relic-sync`、`~/.config/relic-habits`）的用户：新版本首次运行
@@ -126,6 +126,7 @@ systemctl --user list-timers relic-sync.timer    # cron / schtasks 同理
 | 症状 | 处置 |
 |---|---|
 | `内容库不存在` | clone 内容库到 `~/.relic/sync`，或 `npm run init-sync` |
+| 升级报“引擎工作树不干净” | 多为 npm 11 改写了 `package-lock.json`：在引擎目录执行 `git restore package-lock.json` 后重试；其他改动请 commit 或 stash |
 | 骨架门禁 FAIL A | 改过渲染器但没 bump golden：同提交跑 `npm run check:skeleton -- --bump-golden` |
 | sync 报 dirty / diverged | 先在内容库 commit/push；relic 绝不自动 stash 或强推 |
 | push 被拒 | `gh auth refresh -h github.com -s repo,workflow` |

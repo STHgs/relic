@@ -180,11 +180,18 @@ async function* deployPipeline(config) {
     writeFileSync(join(contentDir, '.gitignore'), '.last-sync\n.relic-deploy\n');
     // git init
     run('git', ['init', '-b', 'main'], { cwd: contentDir });
+    // 无全局 git 身份时用 repo-local 兜底，避免首 commit 静默失败
+    const emailR = run('git', ['config', 'user.email'], { cwd: contentDir });
+    if (!emailR.ok || !emailR.stdout.trim()) {
+      run('git', ['config', 'user.email', 'wizard@relic.local'], { cwd: contentDir });
+      run('git', ['config', 'user.name', 'relic wizard'], { cwd: contentDir });
+    }
     // engine.lock
     const commit = run('git', ['rev-parse', 'HEAD'], { cwd: REPO }).stdout.trim();
     writeFileSync(join(contentDir, 'engine.lock'), JSON.stringify({ engine: 'relic-source', tag: 'dev', commit, pinned: new Date().toISOString() }, null, 2) + '\n');
     run('git', ['add', '-A'], { cwd: contentDir });
-    run('git', ['commit', '-m', 'init: identity content (seeded from template) + engine.lock'], { cwd: contentDir });
+    const commitR = run('git', ['commit', '-m', 'init: identity content (seeded from template) + engine.lock'], { cwd: contentDir });
+    if (!commitR.ok) throw new Error(`首 commit 失败：${(commitR.stderr || commitR.stdout).trim()}`);
     // 建 Gitee 库
     const created = await giteeCreateRepo({ name, token: config.token });
     if (!created.ok) throw new Error(`Gitee 建库失败：${created.reason}`);
@@ -201,10 +208,10 @@ async function* deployPipeline(config) {
   yield { step: 1, status: 'done', message: '身份内容库就绪' };
 
   // ── Step 2: 安装引擎依赖 ──
-  yield { step: 2, status: 'active', message: '安装引擎依赖 (npm install)...' };
+  yield { step: 2, status: 'active', message: '安装引擎依赖 (npm ci)...' };
   if (!existsSync(join(REPO, 'node_modules'))) {
-    const npmR = run('npm', ['install'], { cwd: REPO });
-    if (!npmR.ok) throw new Error(`npm install 失败：${npmR.stderr}`);
+    const npmR = run('npm', ['ci'], { cwd: REPO });
+    if (!npmR.ok) throw new Error(`npm ci 失败：${npmR.stderr}`);
   }
   yield { step: 2, status: 'done', message: '引擎依赖就绪' };
 

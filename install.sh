@@ -30,7 +30,7 @@ fi
 # 安装依赖（如需要）
 if [ ! -d "$DIR/node_modules" ]; then
     echo "  安装依赖..."
-    (cd "$DIR" && npm install --silent)
+    (cd "$DIR" && npm ci --silent)
 fi
 
 # 启动向导

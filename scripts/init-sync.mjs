@@ -126,9 +126,14 @@ writeFileSync(join(PATH_, 'engine.lock'), JSON.stringify({
 
 // ---- 6. 首 commit + 建库 + push ----
 if (!gitAt(['init', '-b', 'main'], PATH_).ok) die('git init 失败');
-gitAt(['config', 'user.email'], PATH_); // 继承全局
+const ident = gitAt(['config', 'user.email'], PATH_); // 继承全局
+if (!ident.ok || !ident.out.trim()) {
+  gitAt(['config', 'user.email', 'relic@localhost'], PATH_);
+  gitAt(['config', 'user.name', 'relic'], PATH_);
+}
 if (!gitAt(['add', '-A'], PATH_).ok) die('git add 失败');
-if (!gitAt(['commit', '-m', `init: identity content (${IMPORT ? 'imported from ' + basename(IMPORT) : 'seeded from template'}) + engine.lock`], PATH_).ok) die('首 commit 失败');
+const commitR = gitAt(['commit', '-m', `init: identity content (${IMPORT ? 'imported from ' + basename(IMPORT) : 'seeded from template'}) + engine.lock`], PATH_);
+if (!commitR.ok) die(`首 commit 失败：${commitR.out.trim()}`);
 if (provider.id === 'github') {
   const create = gh(['repo', 'create', NAME, '--private', '--source', PATH_, '--push']);
   if (!create.ok) die('gh repo create 失败：' + create.out.trim());

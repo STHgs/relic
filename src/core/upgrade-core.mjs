@@ -26,7 +26,12 @@ export async function* upgradeSteps({ repo, target = 'latest', content,
   };
   const git = (args, cwd = repo) => requireOk(exec('git', args, cwd), `git ${args.join(' ')}`);
   const clean = (cwd, label) => {
-    if (git(['status', '--porcelain'], cwd)) throw new Error(`${label}工作树不干净；请先 commit 或 stash（不自动处理）`);
+    const dirty = git(['status', '--porcelain'], cwd);
+    if (dirty) {
+      const list = dirty.split('\n').filter(Boolean);
+      const shown = list.slice(0, 5).join('; ');
+      throw new Error(`${label}工作树不干净：${shown}${list.length > 5 ? ' …' : ''}；请先 commit 或 stash（不自动处理）`);
+    }
   };
   let stage = 'preflight', original = null, branch = null, switched = false;
   let dependenciesStarted = false, deploymentStarted = false, deployed = false;
@@ -48,8 +53,12 @@ export async function* upgradeSteps({ repo, target = 'latest', content,
       throw new Error('内容库必须位于 main（sync 使用 origin/main）');
     }
     git(['remote', 'get-url', 'origin'], contentDir);
-    git(['var', 'GIT_AUTHOR_IDENT'], contentDir);
-    git(['var', 'GIT_COMMITTER_IDENT'], contentDir);
+    for (const what of ['GIT_AUTHOR_IDENT', 'GIT_COMMITTER_IDENT']) {
+      const ident = exec('git', ['var', what], contentDir);
+      if (!ident.ok) {
+        throw new Error(`内容库缺少 git 身份（${what}）：请设置 user.name / user.email（可 --global），或在内容库内配置后重试`);
+      }
+    }
     git(['fetch', 'origin', 'main'], contentDir);
     git(['merge-base', '--is-ancestor', 'HEAD', 'origin/main'], contentDir);
     git(['fetch', 'origin', '--tags']);

@@ -20,7 +20,7 @@ if %errorlevel% neq 0 (
 rem 安装依赖（如需要）
 if not exist node_modules (
     echo   安装依赖...
-    call npm install --silent
+    call npm ci --silent
 )
 
 rem 启动向导

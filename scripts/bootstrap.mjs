@@ -2,7 +2,7 @@
 // scripts/bootstrap.mjs — 一键部署入口（新用户：clone 后唯一要敲的命令）
 // =============================================================================
 // 流程：环境自检 → 内容库判定（新建身份 init-sync / clone 已有 / 已存在跳过）→
-//       npm install → 首次 sync（门禁+部署+哨兵）→ 调度器安装 → 交付报告
+//       npm ci → 首次 sync（门禁+部署+哨兵）→ 调度器安装 → 交付报告
 // 幂等：可重复运行；已就绪的步骤自动跳过。
 // =============================================================================
 import { spawnSync } from 'child_process';
@@ -70,8 +70,8 @@ if (!contentReady) {
 
 // 3. 引擎依赖
 if (!existsSync(join(REPO, 'node_modules'))) {
-  if (!run('npm', ['install'], { cwd: REPO, inherit: true }).ok) process.exit(1);
-} else log('引擎依赖已存在，跳过 npm install');
+  if (!run('npm', ['ci'], { cwd: REPO, inherit: true }).ok) process.exit(1);
+} else log('引擎依赖已存在，跳过 npm ci');
 
 // 4. 首次 sync（骨架门禁 + generate + 部署 + 哨兵）
 const s = run('npm', ['run', 'sync'], { cwd: REPO, inherit: true });
