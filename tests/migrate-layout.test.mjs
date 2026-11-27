@@ -9,7 +9,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   planMigration, migrateLayout, ensureLayout, sweepPendingEngineRemoval,
 } from '../src/core/migrate-layout.mjs';
@@ -185,7 +185,8 @@ describe('M4: 根目录解析（硬切）', () => {
   });
   it('config.contentRepo 优先于默认 sync', () => {
     mkdirSync(join(home, '.relic'), { recursive: true });
-    writeFileSync(join(home, '.relic', 'relic.config.json'), JSON.stringify({ contentRepo: '/tmp/elsewhere' }));
-    assert.equal(contentRepoDefault({ HOME: home }), '/tmp/elsewhere');
+    const configured = join(home, 'elsewhere');
+    writeFileSync(join(home, '.relic', 'relic.config.json'), JSON.stringify({ contentRepo: configured }));
+    assert.equal(contentRepoDefault({ HOME: home }), resolve(configured));
   });
 });

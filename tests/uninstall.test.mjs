@@ -17,9 +17,10 @@ import { tmpdir } from 'os';
 // 测试用：mock HOME 隔离真实环境
 const FAKE_HOME = mkdtempSync(fsJoin(tmpdir(), 'relic-uninstall-test-'));
 
-// mock platformPaths 的 HOME
+// mock platformPaths 的 HOME（Windows 的 userHome() 优先 USERPROFILE）
 const originalHome = process.env.HOME;
 process.env.HOME = FAKE_HOME;
+process.env.USERPROFILE = FAKE_HOME;
 process.env.RELIC_CONTENT_REPO = '/nonexistent-repo';
 process.env.DSH_HOME = '';
 process.env.XDG_CONFIG_HOME = '';
