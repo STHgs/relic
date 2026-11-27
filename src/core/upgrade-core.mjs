@@ -39,6 +39,7 @@ export async function* upgradeSteps({ repo, target = 'latest', content,
   try {
     yield { step: 1, status: 'active', message: '检查引擎和内容库，获取目标版本...' };
     if (!target || target.startsWith('-')) throw new Error('目标版本不能为空或以 - 开头');
+    const isLatest = target === 'latest';
     clean(repo, '引擎');
     original = git(['rev-parse', '--verify', 'HEAD']);
     const b = exec('git', ['symbolic-ref', '--quiet', '--short', 'HEAD']);
@@ -66,6 +67,12 @@ export async function* upgradeSteps({ repo, target = 'latest', content,
       target = git(['tag', '--sort=-creatordate']).split('\n').filter(Boolean)[0] || 'origin/main';
     }
     commit = git(['rev-parse', '--verify', '--end-of-options', `${target}^{commit}`]);
+    if (isLatest) {
+      const head = git(['rev-parse', '--verify', 'HEAD']);
+      if (commit !== head && exec('git', ['merge-base', '--is-ancestor', commit, head], repo).ok) {
+        throw new Error(`最新 tag ${target} 指向的提交比当前 HEAD 旧（疑似撤回发布后的降级），已拒绝；确需回退请显式指定 --tag`);
+      }
+    }
     yield { step: 1, status: 'done', message: `目标：${target} (${commit.slice(0, 8)})` };
 
     stage = 'checkout';

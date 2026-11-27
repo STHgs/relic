@@ -64,3 +64,11 @@ test('.github/workflows/release.yml: tag 触发并打包 zip 资产', () => {
   assert.match(text, /relic-setup\.zip/);
   assert.match(text, /gh release create|gh release upload/);
 });
+
+test('安装链使用 npm ci（npm install 会改写 lockfile，导致引擎工作树变脏）', () => {
+  for (const file of ['install.sh', 'install.cmd', 'scripts/setup.ps1', 'scripts/bootstrap.mjs', 'scripts/wizard.mjs']) {
+    const text = readFileSync(join(ROOT, file), 'utf8');
+    assert.doesNotMatch(text, /npm\s+install/, `${file} 仍在使用 npm install`);
+    assert.match(text, /npm\s+ci|\['ci'\]/, `${file} 未使用 npm ci`);
+  }
+});

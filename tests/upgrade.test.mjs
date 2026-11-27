@@ -250,3 +250,40 @@ it('wizard upgrade delegates to shared core without dirty auto-commit or platfor
   assert.match(body, /yield\* upgradeSteps\(\{ repo: REPO \}\)/);
   assert.doesNotMatch(body, /wizardPreSyncClean\(DEFAULT_CONTENT\)|const isWin|git.*commit/);
 });
+
+it('upgrade: dirty preflight names the offending file', async t => {
+  const f = fixture(t);
+  writeFileSync(join(f.repo, 'package-lock.json'), '{}\n');
+  await assert.rejects(f.upgrade(), /工作树不干净.*package-lock\.json/);
+  assert.equal(f.npmCalls().length, 0);
+  f.noDeploy();
+});
+
+it('upgrade: missing git identity is rejected with an actionable message', async t => {
+  const f = fixture(t);
+  f.intercept((cmd, args) => (cmd === 'git' && args[0] === 'var')
+    ? { ok: false, status: 128, stdout: '', stderr: 'Author identity unknown' }
+    : null);
+  await assert.rejects(f.upgrade(), /缺少 git 身份/);
+  assert.equal(f.npmCalls().length, 0);
+  f.noDeploy();
+});
+
+it('upgrade: latest proceeds when the tag is newer than HEAD', async t => {
+  const f = fixture(t);
+  const result = await f.upgrade({ target: 'latest' });
+  assert.equal(result.commit, f.target);
+});
+
+it('upgrade: latest refuses a tag older than current HEAD (no silent downgrade)', async t => {
+  const f = fixture(t);
+  f.git(['checkout', '-B', 'stable', f.target]);
+  f.git(['tag', '-d', 'v-test']);
+  f.git(['tag', 'v-old', f.original]);
+  f.git(['tag', '-d', 'v-test'], f.engineOrigin);
+  f.git(['push', 'origin', 'v-old']);
+  await assert.rejects(f.upgrade({ target: 'latest' }), /降级/);
+  assert.equal(f.git(['rev-parse', 'HEAD']), f.target);
+  assert.equal(f.npmCalls().length, 0);
+  f.noDeploy();
+});

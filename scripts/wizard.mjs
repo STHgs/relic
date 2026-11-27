@@ -26,6 +26,7 @@ import { collectPlatformStatus, summarizeDeployReport } from '../src/core/platfo
 import { pipeline } from '../src/index.mjs';
 import { contentRepoDefault, stateDir } from '../src/core/relic-root.mjs';
 import { ensureLayout } from '../src/core/migrate-layout.mjs';
+import { ensureGitIdentity } from '../src/core/git-identity.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const HOME = userHome();
@@ -181,11 +182,7 @@ async function* deployPipeline(config) {
     // git init
     run('git', ['init', '-b', 'main'], { cwd: contentDir });
     // 无全局 git 身份时用 repo-local 兜底，避免首 commit 静默失败
-    const emailR = run('git', ['config', 'user.email'], { cwd: contentDir });
-    if (!emailR.ok || !emailR.stdout.trim()) {
-      run('git', ['config', 'user.email', 'wizard@relic.local'], { cwd: contentDir });
-      run('git', ['config', 'user.name', 'relic wizard'], { cwd: contentDir });
-    }
+    ensureGitIdentity({ cwd: contentDir, name: 'relic wizard', email: 'wizard@relic.local' });
     // engine.lock
     const commit = run('git', ['rev-parse', 'HEAD'], { cwd: REPO }).stdout.trim();
     writeFileSync(join(contentDir, 'engine.lock'), JSON.stringify({ engine: 'relic-source', tag: 'dev', commit, pinned: new Date().toISOString() }, null, 2) + '\n');
