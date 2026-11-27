@@ -77,6 +77,7 @@ export async function uninject(opts = {}) {
   // 备份目录
   mkdirSync(UNINJECT_BACKUP_DIR, { recursive: true });
   writeFileSync(join(UNINJECT_BACKUP_DIR, 'timestamp'), new Date().toISOString());
+  const manifest = {};
 
   for (const p of deployed) {
     try {
@@ -84,6 +85,7 @@ export async function uninject(opts = {}) {
       const backupPath = join(UNINJECT_BACKUP_DIR, `${p.name}-AGENTS.md`);
       copyFileSync(p.filePath, backupPath);
       saved.push(backupPath);
+      manifest[p.name] = p.filePath;
 
       // 删 AGENTS.md
       rmSync(p.filePath, { force: true });
@@ -101,6 +103,7 @@ export async function uninject(opts = {}) {
     }
   }
 
+  writeFileSync(join(UNINJECT_BACKUP_DIR, 'backup-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   return { ok: errors.length === 0, removed, saved, errors };
 }
 
@@ -115,6 +118,9 @@ export async function reinject(opts = {}) {
   if (opts.targets && opts.targets.length > 0) {
     files = files.filter(f => opts.targets.some(t => f.startsWith(t + '-')));
   }
+  // 备份时记录的实际路径优先（跨平台候选目录可能不同）；旧备份无清单时回退首候选。
+  let manifest = {};
+  try { manifest = JSON.parse(readFileSync(join(UNINJECT_BACKUP_DIR, 'backup-manifest.json'), 'utf8')); } catch { /* legacy backup */ }
   const platforms = {
     DSH: platformPaths(HOME, { env: process.env }).dsh,
     OpenCode: platformPaths(HOME, { env: process.env }).opencode,
@@ -124,7 +130,8 @@ export async function reinject(opts = {}) {
     const name = f.replace('-AGENTS.md', '');
     const dirs = platforms[name];
     if (!dirs || dirs.length === 0) { errors.push(`${name}: 无候选目录`); continue; }
-    const target = join(dirs[0], 'AGENTS.md');
+    const target = manifest[name] || join(dirs[0], 'AGENTS.md');
+    mkdirSync(dirname(target), { recursive: true });
     copyFileSync(join(UNINJECT_BACKUP_DIR, f), target);
     restored.push(target);
     log(`已恢复 ${name} → ${target}`);
