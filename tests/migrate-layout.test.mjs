@@ -203,3 +203,19 @@ describe('M4: 根目录解析（硬切）', () => {
     assert.equal(contentRepoDefault({ HOME: home }), resolve(configured));
   });
 });
+
+describe('M5: 旧版卸载标记兼容', () => {
+  it('纯文本 pending-engine-removal 也能被清理（旧版本遗留）', async () => {
+    const { sweepPendingEngineRemoval } = await import('../src/core/migrate-layout.mjs');
+    const oldEngine = join(home, 'old-engine');
+    mkdirSync(oldEngine, { recursive: true });
+    writeFileSync(join(oldEngine, 'x.txt'), 'x');
+    mkdirSync(join(home, '.relic', 'state'), { recursive: true });
+    writeFileSync(join(home, '.relic', 'state', 'pending-engine-removal'), oldEngine);
+    const r = sweepPendingEngineRemoval({ home, env: { HOME: home }, engineRoot: join(home, 'other') });
+    assert.equal(r.ok, true);
+    assert.equal(r.legacy, true);
+    assert.equal(existsSync(oldEngine), false, '旧引擎目录必须删除');
+    assert.equal(existsSync(join(home, '.relic', 'state', 'pending-engine-removal')), false);
+  });
+});
