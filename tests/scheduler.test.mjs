@@ -10,7 +10,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync } from 'fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import {
@@ -183,7 +183,8 @@ describe('S5: schtasks', () => {
     writeFileSync(join(repo, 'scripts', 'sync-silent.vbs'), "REPO = \"__REPO__\"\n");
     const state = { installed, enabled, battery: true };
     const calls = [];
-    const xml = () => `<Task><Settings><DisallowStartIfOnBatteries>${state.battery}</DisallowStartIfOnBatteries>
+    const vbsDst = join(home, '.relic', 'state', 'sync-silent.vbs');
+    const xml = () => `<Task><Actions><Exec><Command>wscript.exe</Command><Arguments>"${vbsDst}"</Arguments></Exec></Actions><Settings><DisallowStartIfOnBatteries>${state.battery}</DisallowStartIfOnBatteries>
       <StopIfGoingOnBatteries>${state.battery}</StopIfGoingOnBatteries><Enabled>${state.enabled}</Enabled></Settings></Task>`;
     const runFn = (cmd, args) => {
       calls.push([cmd, ...args].join(' '));
@@ -223,6 +224,17 @@ describe('S5: schtasks', () => {
     assert.ok(calls.some(c => c.startsWith('powershell')), '电池项 true 时必须尝试修正');
     const vbs = readFileSync(join(home, '.relic', 'state', 'sync-silent.vbs'), 'utf8');
     assert.ok(vbs.includes('__REPO__') === false, 'vbs 的 __REPO__ 占位符必须被替换');
+  });
+
+  it('任务已指向 vbs 但包装脚本丢失 → install() 必须补写（回归：wscript 找不到脚本）', () => {
+    const { s, home, calls } = makeWinEnv({ installed: true, enabled: true });
+    const vbsDst = join(home, '.relic', 'state', 'sync-silent.vbs');
+    assert.equal(existsSync(vbsDst), false);
+    const r = s.install();
+    assert.equal(r.ok, true);
+    assert.equal(existsSync(vbsDst), true, '包装脚本必须被补写');
+    assert.ok(!readFileSync(vbsDst, 'utf8').includes('__REPO__'));
+    assert.ok(!calls.some(c => c.includes('/Create')), '任务已存在，不应重建');
   });
 
   it('启用态 /Query XML 省略 <Enabled> → 必须判为已启用（回归：启用成功却报失败）', () => {

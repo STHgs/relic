@@ -361,10 +361,11 @@ function schtasksBackend({ home, repo, runFn, fsx }) {
     fsx.mkdirSync(workDir, { recursive: true });
     let body = null;
     try { body = fsx.readFileSync(vbsSrc, 'utf8').replaceAll('__REPO__', repo); } catch { body = null; }
-    if (!body) return;
+    if (!body) return false;
     if (!fsx.existsSync(vbsDst) || fsx.readFileSync(vbsDst, 'utf8') !== body) {
       fsx.writeFileSync(vbsDst, body);
     }
+    return true;
   };
 
   const fixBattery = () => {
@@ -388,16 +389,15 @@ function schtasksBackend({ home, repo, runFn, fsx }) {
     install() {
       const notes = [];
       let st = status();
+      // 无论任务是否存在，都补齐 state 下的包装脚本：任务 XML 里已有 vbs 路径
+      // 时旧逻辑会跳过 ensureVbs，state 被清理后任务每次触发都弹「找不到脚本」。
+      if (!ensureVbs()) notes.push('缺少 scripts/sync-silent.vbs，无法生成计划任务包装脚本');
       if (!st.installed) {
-        ensureVbs();
         const created = runFn('schtasks', ['/Create', '/TN', SCHTASKS_TASK, '/SC', 'MINUTE', '/MO', '5', '/TR', tr, '/F']);
         if (!created.ok) notes.push(((created.stderr || created.stdout) || '').trim());
-      } else {
-        if (!query().stdout.includes(vbsDst)) {
-          ensureVbs();
-          const changed = runFn('schtasks', ['/Change', '/TN', SCHTASKS_TASK, '/TR', tr]);
-          if (!changed.ok) notes.push(((changed.stderr || '') || '').trim());
-        }
+      } else if (!query().stdout.includes(vbsDst)) {
+        const changed = runFn('schtasks', ['/Change', '/TN', SCHTASKS_TASK, '/TR', tr]);
+        if (!changed.ok) notes.push(((changed.stderr || '') || '').trim());
       }
       st = status();
       if (st.installed && !st.enabled) {
