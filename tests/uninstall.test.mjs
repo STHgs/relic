@@ -26,7 +26,7 @@ process.env.DSH_HOME = '';
 process.env.XDG_CONFIG_HOME = '';
 process.env.OPENCODE_CONFIG = '';
 
-const { listDeployed, uninject, reinject } = await import('../src/core/uninstall-core.mjs');
+const { listDeployed, uninject, reinject, fullUninstall, spawnDeferredRemoval } = await import('../src/core/uninstall-core.mjs');
 
 const pjoin = posix.join;
 
@@ -104,6 +104,44 @@ describe('U4: selective uninject by harness targets', () => {
     assert.equal(r.ok, true);
     assert.ok(existsSync(pjoin(FAKE_HOME, '.dsh', 'AGENTS.md')), 'DSH should remain');
     assert.ok(!existsSync(pjoin(FAKE_HOME, '.config', 'opencode', 'AGENTS.md')), 'OpenCode should be removed');
+  });
+});
+
+describe('U5: fullUninstall', () => {
+  it('writes delete marker and hands engine removal to background helper', async () => {
+    const engine = pjoin(FAKE_HOME, 'fake-engine');
+    mkdirSync(engine, { recursive: true });
+    writeFileSync(pjoin(engine, 'package.json'), '{}');
+    let called = null;
+    const r = await fullUninstall({
+      engineDir: engine, skipPush: true,
+      deactivateImpl: async () => ({ removed: [], saved: [], errors: [], scheduler: [] }),
+      spawnRemoval: (args) => { called = args; return true; },
+    });
+    assert.ok(called, '应调用后台删除器');
+    assert.equal(called.engineDir, engine);
+    const marker = pjoin(FAKE_HOME, '.relic', 'state', 'pending-engine-removal.json');
+    assert.ok(existsSync(marker), '应写 JSON 标记');
+    const data = JSON.parse(readFileSync(marker, 'utf8'));
+    assert.equal(data.action, 'delete');
+    assert.equal(data.path, engine);
+    assert.ok(existsSync(engine), '注入的 helper 不实际删除');
+    assert.ok(r.removedDirs.some((d) => d.path === engine));
+  });
+});
+
+describe('U6: spawnDeferredRemoval', () => {
+  it('passes engine/marker/state to a detached node helper', () => {
+    let captured = null;
+    const ok = spawnDeferredRemoval({
+      engineDir: '/engine', marker: '/state/m.json', stateDir: '/state', node: '/node',
+      spawnImpl: (...args) => { captured = args; return { unref() {} }; },
+    });
+    assert.equal(ok, true);
+    assert.equal(captured[0], '/node');
+    assert.equal(captured[1][0], '-e');
+    assert.deepEqual(captured[1].slice(2), ['/engine', '/state/m.json', '/state']);
+    assert.equal(captured[2].detached, true);
   });
 });
 

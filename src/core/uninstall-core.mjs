@@ -13,6 +13,8 @@
 
 import { existsSync, readFileSync, writeFileSync, rmSync, readdirSync, mkdirSync, copyFileSync } from 'fs';
 import { join, dirname, resolve } from 'path';
+import { spawn } from 'child_process';
+import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { run, userHome } from './exec.mjs';
 import { platformPaths } from './paths.mjs';
@@ -181,6 +183,36 @@ export async function deactivate(opts = {}) {
 
 // ─── Level 3: 完全卸载（full） ─────────────────────────────────────────
 
+// 自身运行中无法在 Windows 上删除 cwd；交给 detached 子进程在父进程退出后重试。
+const REMOVAL_SCRIPT = `
+const fs = require('fs');
+const path = require('path');
+const [dir, marker, state] = process.argv.slice(1);
+const deadline = Date.now() + 15000;
+function attempt() {
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  try { fs.rmSync(marker, { force: true }); fs.rmdirSync(state); fs.rmdirSync(path.dirname(state)); } catch {}
+  if (!fs.existsSync(dir)) process.exit(0);
+  if (Date.now() > deadline) process.exit(1);
+  setTimeout(attempt, 500);
+}
+setTimeout(attempt, 1500);
+`;
+
+/** 启动后台删除器；返回是否成功拉起（失败时保留标记，下次入口清理）。 */
+export function spawnDeferredRemoval({ engineDir, marker, stateDir, node = process.execPath,
+  spawnImpl = spawn, cwd = tmpdir() } = {}) {
+  try {
+    const child = spawnImpl(node, ['-e', REMOVAL_SCRIPT, engineDir, marker, stateDir], {
+      detached: true, stdio: 'ignore', windowsHide: true, cwd,
+    });
+    child.unref?.();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * deactivate + push 内容库 + 删除所有 relic 目录。
  * @param {object} opts
@@ -188,7 +220,7 @@ export async function deactivate(opts = {}) {
  * @param {boolean} [opts.skipPush] 跳过内容库 push（测试用）
  */
 export async function fullUninstall(opts = {}) {
-  const deact = await deactivate(opts);
+  const deact = await (opts.deactivateImpl || deactivate)(opts);
   const engineDir = opts.engineDir || resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
   const removedDirs = [];
   const errors = [...deact.errors];
@@ -232,12 +264,18 @@ export async function fullUninstall(opts = {}) {
   }
   if (existsSync(engineDir) && !opts.skipEngine) {
     try {
-      // 写一个标记文件让外部 shell 完成删除（self-delete 不可靠）
-      const marker = join(STATE_DIR, 'pending-engine-removal');
+      // 写 JSON 标记（与 sweepPendingEngineRemoval 同一格式），并拉起后台删除器。
+      const marker = join(STATE_DIR, 'pending-engine-removal.json');
       mkdirSync(STATE_DIR, { recursive: true });
-      writeFileSync(marker, engineDir);
-      log(`引擎目录将在进程退出后删除: ${engineDir}`);
-      removedDirs.push({ path: engineDir, label: '引擎（退出后删除）', deferred: true });
+      writeFileSync(marker, JSON.stringify({
+        path: engineDir, action: 'delete', since: new Date().toISOString(),
+      }, null, 2) + '\n');
+      const spawnRemoval = opts.spawnRemoval || spawnDeferredRemoval;
+      const spawned = spawnRemoval({ engineDir, marker, stateDir: STATE_DIR });
+      removedDirs.push({ path: engineDir, label: spawned ? '引擎（后台删除）' : '引擎（下次运行清理）', deferred: true });
+      log(spawned
+        ? `引擎目录将在进程退出后后台删除: ${engineDir}`
+        : `引擎删除已排队，下次任意入口运行时清理: ${engineDir}`);
     } catch (e) {
       errors.push(`标记引擎删除失败: ${e.message}`);
     }

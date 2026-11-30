@@ -120,6 +120,19 @@ describe('M2: apply 迁移', () => {
     assert.equal(existsSync(marker), false);
   });
 
+  it('sweepPendingEngineRemoval: action=delete 直接删除旧引擎（卸载标记）', () => {
+    const stale = join(home, 'stale-engine');
+    mkdirSync(stale, { recursive: true });
+    writeFileSync(join(stale, 'f'), 'x');
+    mkdirSync(L.state, { recursive: true });
+    const marker = join(L.state, 'pending-engine-removal.json');
+    writeFileSync(marker, JSON.stringify({ path: stale, action: 'delete' }));
+    const r = sweepPendingEngineRemoval({ home, env: env(), platform: 'linux', engineRoot: L.engine });
+    assert.ok(r && r.ok, r?.reason);
+    assert.equal(existsSync(stale), false, '卸载标记应删除而非归档');
+    assert.equal(existsSync(marker), false);
+  });
+
   it('目标引擎已存在（引擎归档路径）时，旧配置 syncRemote 仍保留', () => {
     mkdirSync(L.engine, { recursive: true });
     writeFileSync(join(L.engine, 'package.json'), '{}\n');

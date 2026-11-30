@@ -335,6 +335,16 @@ export function sweepPendingEngineRemoval(opts = {}) {
   }
   const engineRoot = opts.engineRoot ?? SELF_ENGINE;
   if (resolve(oldPath) === resolve(engineRoot)) return null; // 仍在旧引擎里跑，下次再说
+  // 卸载标记（action=delete）：直接删除，不做迁移归档。
+  if (data.action === 'delete') {
+    try {
+      fsx.rmSync(oldPath, { recursive: true, force: true });
+      fsx.rmSync(marker, { force: true });
+      return { ok: true, removed: oldPath };
+    } catch (e) {
+      return { ok: false, reason: e.message };
+    }
+  }
   try {
     const backup = data.backup || join(L.state, `migrate-backup-${stamp()}`);
     fsx.mkdirSync(backup, { recursive: true });
