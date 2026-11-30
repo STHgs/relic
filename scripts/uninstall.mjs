@@ -96,6 +96,14 @@ async function main() {
   if (result.scheduler) {
     for (const s of result.scheduler) console.log(`  ✓ 调度器 ${s.platform}: ${s.detail}`);
   }
+  if (result.schedulerRemoval) {
+    const s = result.schedulerRemoval;
+    console.log(`  ${s.ok ? '✓' : '✗'} 调度器注册已移除 ${s.backend}${s.detail ? `: ${s.detail}` : ''}`);
+    for (const n of s.notes || []) console.log(`    · ${n}`);
+  }
+  if (result.credential?.removed) {
+    console.log(`  ✓ 已移除 relic 写入的 git 凭据行${result.credential.fileDeleted ? '（凭据文件已清空并删除）' : ''}`);
+  }
   if (result.removedDirs) {
     for (const d of result.removedDirs) console.log(`  ✓ ${d.label}: ${d.path}`);
   }

@@ -85,7 +85,7 @@ npm run bootstrap     # 同一条链路，纯命令行，适合脚本/CI
 | 恢复治理 | `npm run uninstall -- --reinject` |
 | 查看/启停定时同步 | `npm run schedule -- --status` / `--enable` / `--disable`（三平台一致：systemd/cron/launchd/schtasks 四后端） |
 | 停服务（含调度器） | `npm run uninstall -- --level deactivate`（恢复：`npm run schedule -- --enable` 或重新部署） |
-| 完全卸载（先推送内容库，再删引擎/内容/habits；执行前确认） | `npm run uninstall -- --level full` |
+| 完全卸载（推送内容库后删除调度任务、凭据行、引擎/内容/habits/状态与旧布局残留；执行前确认） | `npm run uninstall -- --level full` |
 | 骨架门禁 | `npm run check:skeleton` |
 | 全量测试 | `npm test` |
 

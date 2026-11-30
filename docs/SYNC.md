@@ -90,6 +90,19 @@ schtasks /Create /TN "relic-sync" /SC MINUTE /MO 5 /TR "cmd /c cd /d <engine 路
 
 `running` 为 `null` 表示该后端无法廉价判定运行态（cron/launchd/schtasks），不要当成 false。
 
+## 卸载语义（三级）
+
+| 级别 | 做什么 | 可恢复 |
+|---|---|---|
+| `uninject` 去治理 | 移除各 harness 的 `AGENTS.md` 与 `.bak`，保留一切 | `--reinject` 从备份还原 |
+| `deactivate` 停服务 | 上述 + 调度器 **disable**（任务保留、可再启用） | `schedule -- --enable` 或重新部署 |
+| `full` 完全卸载 | 上述 + 调度器 **remove**（删任务/unit/plist/cron 行 + 包装脚本）+ 移除 relic 写入的 git 凭据行 + 删内容库/habits/状态/根级登记/旧布局残留/引擎 | 不可恢复（内容库先推送远端） |
+
+`disable` 与 `remove` 是不同语义：前者是「停服务」，后者是「不留宿主痕迹」。
+`full` 的验收标准是整机不再有 relic 注册项与目录；引擎目录由 detached 后台删除器在进程退出后清理，
+失败则写 `state/pending-engine-removal.json`，下次任意入口运行 `ensureLayout` 时续做。
+调度器移除不完整（例如 Windows 需管理员权限）时必须报错，不能声称卸载成功。
+
 ## 治理状态与再部署（自愈）
 
 部署完成后新装一个 harness（或官方桌面版首次运行、自建配置目录）不会自动被治理——

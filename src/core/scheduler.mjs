@@ -13,6 +13,9 @@
 //   status()  → { backend, installed, enabled, running, detail }
 //   install() → 幂等收敛（缺失则创建、执行体漂移则对齐、最后确保 enabled）
 //   enable() / disable() → 显式启停
+//   remove()  → 彻底移除注册（任务/单元/plist/cron 行 + 包装脚本）
+//
+// disable 只停用（可恢复）；remove 是「完全卸载」语义，必须不留宿主痕迹。
 //
 // running 语义：能查询运行态的后端给 boolean；cron/launchd/schtasks 无法廉价
 // 判定"此刻是否在跑"时给 null（不要假装 true）。
@@ -180,6 +183,21 @@ WantedBy=timers.target
       const q = runFn('systemctl', ['--user', 'disable', '--now', 'relic-sync.timer']);
       return { ok: q.ok, status: status(), notes: [] };
     },
+    remove() {
+      runFn('systemctl', ['--user', 'disable', '--now', 'relic-sync.timer']);
+      const notes = [];
+      for (const p of [timerPath, servicePath]) {
+        try {
+          if (fsx.existsSync(p)) fsx.rmSync(p, { force: true });
+        } catch (e) { notes.push(`删除 ${p} 失败：${e.message}`); }
+      }
+      runFn('systemctl', ['--user', 'daemon-reload']);
+      return {
+        ok: !fsx.existsSync(timerPath) && !fsx.existsSync(servicePath),
+        status: status(),
+        notes,
+      };
+    },
   };
 }
 
@@ -239,6 +257,8 @@ function cronBackend({ repo, runFn, logPath }) {
       const q = writeCrontab(next);
       return { ok: q.ok, status: status(), notes: [] };
     },
+    // cron 的停用即移除该行；保留 remove 以统一接口语义。
+    remove() { return this.disable(); },
   };
 }
 
@@ -316,6 +336,14 @@ function launchdBackend({ home, repo, runFn, fsx, logPath }) {
       const q = runFn('launchctl', ['bootout', target]);
       runFn('launchctl', ['disable', target]);
       return { ok: true, notes: q.ok ? [] : ['job 未加载（已确保下次登录不自动加载）'], status: status() };
+    },
+    remove() {
+      runFn('launchctl', ['bootout', target]);
+      const notes = [];
+      try {
+        if (fsx.existsSync(plistPath)) fsx.rmSync(plistPath, { force: true });
+      } catch (e) { notes.push(`删除 ${plistPath} 失败：${e.message}`); }
+      return { ok: !fsx.existsSync(plistPath), status: status(), notes };
     },
   };
 }
@@ -415,6 +443,16 @@ function schtasksBackend({ home, repo, runFn, fsx }) {
       if (!q.ok) notes.push((((q.stderr || q.stdout) || '').trim() || 'schtasks /Change /DISABLE 失败'));
       return { ok: st.enabled === false, status: st, notes };
     },
+    remove() {
+      const notes = [];
+      const q = runFn('schtasks', ['/Delete', '/TN', SCHTASKS_TASK, '/F']);
+      if (!q.ok && q.stderr) notes.push(((q.stderr || q.stdout) || '').trim());
+      try {
+        if (fsx.existsSync(vbsDst)) fsx.rmSync(vbsDst, { force: true });
+      } catch (e) { notes.push(`删除 ${vbsDst} 失败：${e.message}`); }
+      const st = status();
+      return { ok: !st.installed, status: st, notes };
+    },
   };
 }
 
@@ -448,7 +486,7 @@ export function createScheduler(opts = {}) {
   const repo = opts.repo ?? process.cwd();
   const runFn = opts.runFn ?? defaultRun;
   const fsx = {
-    existsSync, mkdirSync, writeFileSync, readFileSync,
+    existsSync, mkdirSync, writeFileSync, readFileSync, rmSync,
     ...(opts.fsx ?? {}),
   };
   const logPath = opts.logPath ?? join(home, '.relic', 'state', 'sync.log');
