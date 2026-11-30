@@ -48,6 +48,24 @@ test('shortcutFiles(win32): 开始菜单 + 桌面 .cmd，CRLF，含 pause', () =
   }
 });
 
+test('shortcutFiles(win32): 内容纯 ASCII，用户目录用 %USERPROFILE%（中文用户名不再被 cmd 按 GBK 误读）', () => {
+  const files = shortcutFiles({
+    platform: 'win32',
+    home: 'C:\\Users\\宋浩天',
+    repo: 'C:\\Users\\宋浩天\\.relic\\engine',
+    appData: 'C:\\Users\\宋浩天\\AppData\\Roaming',
+  });
+  for (const f of files) {
+    assert.ok(/^[\x00-\x7F]*$/.test(f.content), `cmd 内容不得含非 ASCII：${f.content}`);
+    assert.ok(f.content.includes('cd /d "%USERPROFILE%\\.relic\\engine"'), f.content);
+  }
+});
+
+test('shortcutFiles(win32): 仓库不在用户目录内回退绝对路径', () => {
+  const files = shortcutFiles({ platform: 'win32', home: 'C:\\Users\\u', repo: 'D:\\tools\\relic' });
+  assert.ok(files[0].content.includes('cd /d "D:\\tools\\relic"'));
+});
+
 test('shortcutFiles(linux): .desktop，Terminal=true，可执行位', () => {
   const files = shortcutFiles({ platform: 'linux', home: '/home/u', repo: '/home/u/relic' });
   assert.equal(files.length, 2);

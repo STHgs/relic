@@ -22,6 +22,7 @@ import { getProvider, tokenGuidance, giteeCreateRepo, giteeWhoami, giteeRepoExis
 import { userHome } from '../src/core/exec.mjs';
 import { contentRepoDefault, readRelicConfig, writeRelicConfig, relicRoot } from '../src/core/relic-root.mjs';
 import { ensureLayout } from '../src/core/migrate-layout.mjs';
+import { ensureGitIdentity } from '../src/core/git-identity.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const HOME = userHome();
@@ -126,9 +127,10 @@ writeFileSync(join(PATH_, 'engine.lock'), JSON.stringify({
 
 // ---- 6. 首 commit + 建库 + push ----
 if (!gitAt(['init', '-b', 'main'], PATH_).ok) die('git init 失败');
-gitAt(['config', 'user.email'], PATH_); // 继承全局
+ensureGitIdentity({ cwd: PATH_ }); // 继承全局；缺失时 repo-local 兜底
 if (!gitAt(['add', '-A'], PATH_).ok) die('git add 失败');
-if (!gitAt(['commit', '-m', `init: identity content (${IMPORT ? 'imported from ' + basename(IMPORT) : 'seeded from template'}) + engine.lock`], PATH_).ok) die('首 commit 失败');
+const commitR = gitAt(['commit', '-m', `init: identity content (${IMPORT ? 'imported from ' + basename(IMPORT) : 'seeded from template'}) + engine.lock`], PATH_);
+if (!commitR.ok) die(`首 commit 失败：${commitR.out.trim()}`);
 if (provider.id === 'github') {
   const create = gh(['repo', 'create', NAME, '--private', '--source', PATH_, '--push']);
   if (!create.ok) die('gh repo create 失败：' + create.out.trim());

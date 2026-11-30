@@ -10,7 +10,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync } from 'fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import {
@@ -96,9 +96,30 @@ describe('S2: systemd install 收敛', () => {
     assert.equal(d.status.enabled, false);
     rmSync(home, { recursive: true, force: true });
   });
-});
 
-// ─── S3: cron 重写与删除 ──────────────────────────────────────────────
+  it('remove 删除 unit 文件并 daemon-reload（完全卸载不留 systemd 痕迹）', () => {
+    const calls = [];
+    const state = { file: 'enabled', active: 'active' };
+    const runFn = (cmd, args) => {
+      calls.push([cmd, ...args].join(' '));
+      if (args.includes('show')) return { ok: true, stdout: `UnitFileState=${state.file}\nActiveState=${state.active}\n`, stderr: '' };
+      if (args.includes('daemon-reload')) return { ok: true, stdout: '', stderr: '' };
+      if (args.includes('disable')) { state.file = 'disabled'; state.active = 'inactive'; return { ok: true, stdout: '', stderr: '' }; }
+      return { ok: true, stdout: '', stderr: '' };
+    };
+    const home = tmp('systemd-rm');
+    const s = createScheduler({ platform: 'linux', home, repo: '/repo', runFn });
+    s.install();
+    const dir = join(home, '.config', 'systemd', 'user');
+    assert.ok(existsSync(join(dir, 'relic-sync.timer')));
+    const r = s.remove();
+    assert.equal(r.ok, true);
+    assert.equal(existsSync(join(dir, 'relic-sync.timer')), false, 'timer 必须删除');
+    assert.equal(existsSync(join(dir, 'relic-sync.service')), false, 'service 必须删除');
+    assert.ok(calls.some(c => c.includes('daemon-reload')));
+    rmSync(home, { recursive: true, force: true });
+  });
+});
 
 describe('S3: cron 后端', () => {
   function makeCronEnv(initial) {
@@ -139,6 +160,15 @@ describe('S3: cron 后端', () => {
     assert.equal(findCronRelicLines(store.text, repo).length, 0);
     assert.ok(store.text.includes('/usr/bin/backup'));
   });
+
+  it('remove 与 disable 同义（cron 无注册文件），其他行保留', () => {
+    const { s, store, repo } = makeCronEnv('0 3 * * * /usr/bin/backup\n');
+    s.install();
+    const r = s.remove();
+    assert.equal(r.ok, true);
+    assert.equal(findCronRelicLines(store.text, repo).length, 0);
+    assert.ok(store.text.includes('/usr/bin/backup'));
+  });
 });
 
 // ─── S4: launchd ──────────────────────────────────────────────────────
@@ -171,6 +201,27 @@ describe('S4: launchd', () => {
     assert.ok(calls.some(c => c.startsWith('launchctl disable')), 'disable 标记必须持久化');
     rmSync(home, { recursive: true, force: true });
   });
+
+  it('remove 删除 plist 并 bootout（完全卸载不留 LaunchAgents 痕迹）', () => {
+    const calls = [];
+    const runFn = (cmd, args) => {
+      calls.push([cmd, ...args].join(' '));
+      if (cmd !== 'launchctl') return { ok: false, stdout: '', stderr: 'no' };
+      if (args[0] === 'print') return { ok: true, stdout: '', stderr: '' };
+      if (args[0] === 'print-disabled') return { ok: true, stdout: '"dev.relic.sync" => false\n', stderr: '' };
+      return { ok: true, stdout: '', stderr: '' };
+    };
+    const home = tmp('launchd-rm');
+    const s = createScheduler({ platform: 'darwin', home, repo: '/repo', runFn });
+    s.install();
+    const plist = join(home, 'Library', 'LaunchAgents', 'dev.relic.sync.plist');
+    assert.ok(existsSync(plist));
+    const r = s.remove();
+    assert.equal(r.ok, true);
+    assert.equal(existsSync(plist), false, 'plist 必须被删除');
+    assert.ok(calls.some(c => c.startsWith('launchctl bootout')));
+    rmSync(home, { recursive: true, force: true });
+  });
 });
 
 // ─── S5: schtasks ─────────────────────────────────────────────────────
@@ -183,7 +234,8 @@ describe('S5: schtasks', () => {
     writeFileSync(join(repo, 'scripts', 'sync-silent.vbs'), "REPO = \"__REPO__\"\n");
     const state = { installed, enabled, battery: true };
     const calls = [];
-    const xml = () => `<Task><Settings><DisallowStartIfOnBatteries>${state.battery}</DisallowStartIfOnBatteries>
+    const vbsDst = join(home, '.relic', 'state', 'sync-silent.vbs');
+    const xml = () => `<Task><Actions><Exec><Command>wscript.exe</Command><Arguments>"${vbsDst}"</Arguments></Exec></Actions><Settings><DisallowStartIfOnBatteries>${state.battery}</DisallowStartIfOnBatteries>
       <StopIfGoingOnBatteries>${state.battery}</StopIfGoingOnBatteries><Enabled>${state.enabled}</Enabled></Settings></Task>`;
     const runFn = (cmd, args) => {
       calls.push([cmd, ...args].join(' '));
@@ -194,6 +246,7 @@ describe('S5: schtasks', () => {
         if (args.includes('/Create')) { state.installed = true; state.enabled = true; return { ok: true, stdout: '', stderr: '' }; }
         if (args.includes('/ENABLE')) { state.enabled = true; return { ok: true, stdout: '', stderr: '' }; }
         if (args.includes('/DISABLE')) { state.enabled = false; return { ok: true, stdout: '', stderr: '' }; }
+        if (args.includes('/Delete')) { state.installed = false; return { ok: true, stdout: '', stderr: '' }; }
         if (args.includes('/TR')) return { ok: true, stdout: '', stderr: '' };
       }
       if (cmd === 'powershell') { state.battery = false; return { ok: true, stdout: '', stderr: '' }; }
@@ -223,6 +276,30 @@ describe('S5: schtasks', () => {
     assert.ok(calls.some(c => c.startsWith('powershell')), '电池项 true 时必须尝试修正');
     const vbs = readFileSync(join(home, '.relic', 'state', 'sync-silent.vbs'), 'utf8');
     assert.ok(vbs.includes('__REPO__') === false, 'vbs 的 __REPO__ 占位符必须被替换');
+  });
+
+  it('任务已指向 vbs 但包装脚本丢失 → install() 必须补写（回归：wscript 找不到脚本）', () => {
+    const { s, home, calls } = makeWinEnv({ installed: true, enabled: true });
+    const vbsDst = join(home, '.relic', 'state', 'sync-silent.vbs');
+    assert.equal(existsSync(vbsDst), false);
+    const r = s.install();
+    assert.equal(r.ok, true);
+    assert.equal(existsSync(vbsDst), true, '包装脚本必须被补写');
+    assert.ok(!readFileSync(vbsDst, 'utf8').includes('__REPO__'));
+    assert.ok(!calls.some(c => c.includes('/Create')), '任务已存在，不应重建');
+  });
+
+  it('remove 删除计划任务与包装脚本（完全卸载不留 schtasks 痕迹）', () => {
+    const { s, state, calls, home } = makeWinEnv({ installed: true, enabled: true });
+    s.install();
+    const vbsDst = join(home, '.relic', 'state', 'sync-silent.vbs');
+    assert.ok(existsSync(vbsDst));
+    const r = s.remove();
+    assert.equal(r.ok, true, 'remove 成功判据 = 任务已不存在');
+    assert.equal(state.installed, false);
+    assert.ok(calls.some(c => c.includes('/Delete') && c.includes('/F')));
+    assert.equal(existsSync(vbsDst), false, '包装脚本必须被删除');
+    rmSync(home, { recursive: true, force: true });
   });
 
   it('启用态 /Query XML 省略 <Enabled> → 必须判为已启用（回归：启用成功却报失败）', () => {

@@ -1,6 +1,6 @@
 ﻿# ============================================================
 #  relic-setup.ps1 - Windows 一键安装（纯 PowerShell）
-#  流程：环境检查 -> winget 补装 Node/Git -> clone 引擎 -> npm install -> 向导
+#  流程：环境检查 -> winget 补装 Node/Git -> clone 引擎 -> npm ci -> 向导
 #  由同目录的 relic-setup.cmd 双击调用；失败时暂停，窗口不闪退。
 # ============================================================
 $ErrorActionPreference = 'Stop'
@@ -111,9 +111,9 @@ Write-Host ''
 Write-Host '  [4/4] Launching wizard...' -ForegroundColor Cyan
 Set-Location $dest
 if (-not (Test-Path (Join-Path $dest 'node_modules'))) {
-    & npm install --silent
+    & npm ci --silent
     if ($LASTEXITCODE -ne 0) {
-        Write-Host '  [ERROR] npm install 失败。' -ForegroundColor Red
+        Write-Host '  [ERROR] npm ci 失败。' -ForegroundColor Red
         Exit-WithPause 1
     }
 }

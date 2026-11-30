@@ -61,13 +61,22 @@ export function shortcutFiles(opts = {}) {
     const roaming = appData || join(home, 'AppData', 'Roaming');
     const startMenu = join(roaming, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
     const desktop = join(home, 'Desktop');
+    // cmd.exe 按本地代码页（中文系统 GBK）解析 .cmd；UTF-8 中文路径会被读成乱码，
+    // cd 失败后 node 会在快捷方式所在目录找脚本。故内容保持纯 ASCII：
+    // 用户目录内用 %USERPROFILE% 代指，回退绝对路径仅在必要时使用。
+    const winPath = (p) => String(p).replace(/\//g, '\\').replace(/\\+$/, '');
+    const repoWin = winPath(repo), homeWin = winPath(home);
+    const underHome = repoWin.toLowerCase().startsWith(homeWin.toLowerCase() + '\\');
+    const cdTarget = underHome ? `%USERPROFILE%${repoWin.slice(homeWin.length)}` : repoWin;
+    const needsChcp = /[^\x00-\x7F]/.test(cdTarget);
     const body = [
       '@echo off',
-      'title relic 控制台',
-      `cd /d "${repo}"`,
+      'title relic console',
+      ...(needsChcp ? ['chcp 65001 >nul'] : []),
+      `cd /d "${cdTarget}"`,
       'node scripts\\console.mjs',
       'echo.',
-      'echo relic 控制台已停止。治理与定时同步不受影响；关闭本窗口即可。',
+      'echo relic console stopped. Governance and scheduled sync keep running; close this window.',
       'pause',
     ].join('\n');
     const content = crlf(body);

@@ -326,7 +326,26 @@ export function sweepPendingEngineRemoval(opts = {}) {
   const fsx = opts.fsx || { existsSync, renameSync, rmSync, mkdirSync, readFileSync, writeFileSync };
   const L = relicLayout(relicRoot(env, home));
   const marker = join(L.state, 'pending-engine-removal.json');
-  if (!fsx.existsSync(marker)) return null;
+  const legacyMarker = join(L.state, 'pending-engine-removal');
+  if (!fsx.existsSync(marker)) {
+    // 旧版本（≤5ab60b4）写的是纯文本标记 `pending-engine-removal`，内容即引擎路径。
+    if (!fsx.existsSync(legacyMarker)) return null;
+    let oldPath = '';
+    try { oldPath = String(fsx.readFileSync(legacyMarker, 'utf8')).trim(); } catch { /* ignore */ }
+    if (!oldPath || !fsx.existsSync(oldPath)) {
+      try { fsx.rmSync(legacyMarker, { force: true }); } catch { /* ignore */ }
+      return { ok: true, reason: '旧引擎目录已不存在，旧版标记已清理' };
+    }
+    const legacyEngineRoot = opts.engineRoot ?? SELF_ENGINE;
+    if (resolve(oldPath) === resolve(legacyEngineRoot)) return null;
+    try {
+      fsx.rmSync(oldPath, { recursive: true, force: true });
+      fsx.rmSync(legacyMarker, { force: true });
+      return { ok: true, removed: oldPath, legacy: true };
+    } catch (e) {
+      return { ok: false, reason: e.message };
+    }
+  }
   const data = safeJson(marker) || {};
   const oldPath = data.path;
   if (!oldPath || !fsx.existsSync(oldPath)) {
@@ -335,6 +354,16 @@ export function sweepPendingEngineRemoval(opts = {}) {
   }
   const engineRoot = opts.engineRoot ?? SELF_ENGINE;
   if (resolve(oldPath) === resolve(engineRoot)) return null; // 仍在旧引擎里跑，下次再说
+  // 卸载标记（action=delete）：直接删除，不做迁移归档。
+  if (data.action === 'delete') {
+    try {
+      fsx.rmSync(oldPath, { recursive: true, force: true });
+      fsx.rmSync(marker, { force: true });
+      return { ok: true, removed: oldPath };
+    } catch (e) {
+      return { ok: false, reason: e.message };
+    }
+  }
   try {
     const backup = data.backup || join(L.state, `migrate-backup-${stamp()}`);
     fsx.mkdirSync(backup, { recursive: true });

@@ -1043,12 +1043,26 @@ async function startUninstall() {
             logBox.appendChild(el);
             fill.style.width = '100%';
             btn.textContent = '已卸载 ✓';
+            const rp = data.report || {};
+            const addLine = (text, cls) => {
+              const d = document.createElement('div');
+              d.className = 'log-line' + (cls ? ' ' + cls : '');
+              d.textContent = text;
+              logBox.appendChild(d);
+            };
+            for (const d of rp.removedDirs || []) addLine(`  ✓ 已删除 ${d.label}: ${d.path}`);
+            if (rp.schedulerRemoval) {
+              addLine(`  ${rp.schedulerRemoval.ok ? '✓' : '✗'} 调度器注册 ${rp.schedulerRemoval.ok ? '已移除' : '移除不完整'}（${rp.schedulerRemoval.backend}）`);
+            }
+            if (rp.credential?.removed) addLine('  ✓ 已移除 relic 写入的 git 凭据行');
+            for (const e of rp.errors || []) addLine(`  ✗ ${e}`, 'err');
             if (uninstallLevel === 'uninject') {
               const hint = document.createElement('div');
               hint.style.cssText = 'font-size:12px;color:var(--muted);margin-top:8px';
               hint.textContent = '如需恢复：npm run uninstall -- --reinject';
               logBox.appendChild(hint);
             }
+            logBox.scrollTop = logBox.scrollHeight;
             return;
           }
           if (data.message) {

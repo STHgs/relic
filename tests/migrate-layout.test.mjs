@@ -9,7 +9,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   planMigration, migrateLayout, ensureLayout, sweepPendingEngineRemoval,
 } from '../src/core/migrate-layout.mjs';
@@ -120,6 +120,19 @@ describe('M2: apply 迁移', () => {
     assert.equal(existsSync(marker), false);
   });
 
+  it('sweepPendingEngineRemoval: action=delete 直接删除旧引擎（卸载标记）', () => {
+    const stale = join(home, 'stale-engine');
+    mkdirSync(stale, { recursive: true });
+    writeFileSync(join(stale, 'f'), 'x');
+    mkdirSync(L.state, { recursive: true });
+    const marker = join(L.state, 'pending-engine-removal.json');
+    writeFileSync(marker, JSON.stringify({ path: stale, action: 'delete' }));
+    const r = sweepPendingEngineRemoval({ home, env: env(), platform: 'linux', engineRoot: L.engine });
+    assert.ok(r && r.ok, r?.reason);
+    assert.equal(existsSync(stale), false, '卸载标记应删除而非归档');
+    assert.equal(existsSync(marker), false);
+  });
+
   it('目标引擎已存在（引擎归档路径）时，旧配置 syncRemote 仍保留', () => {
     mkdirSync(L.engine, { recursive: true });
     writeFileSync(join(L.engine, 'package.json'), '{}\n');
@@ -185,7 +198,24 @@ describe('M4: 根目录解析（硬切）', () => {
   });
   it('config.contentRepo 优先于默认 sync', () => {
     mkdirSync(join(home, '.relic'), { recursive: true });
-    writeFileSync(join(home, '.relic', 'relic.config.json'), JSON.stringify({ contentRepo: '/tmp/elsewhere' }));
-    assert.equal(contentRepoDefault({ HOME: home }), '/tmp/elsewhere');
+    const configured = join(home, 'elsewhere');
+    writeFileSync(join(home, '.relic', 'relic.config.json'), JSON.stringify({ contentRepo: configured }));
+    assert.equal(contentRepoDefault({ HOME: home }), resolve(configured));
+  });
+});
+
+describe('M5: 旧版卸载标记兼容', () => {
+  it('纯文本 pending-engine-removal 也能被清理（旧版本遗留）', async () => {
+    const { sweepPendingEngineRemoval } = await import('../src/core/migrate-layout.mjs');
+    const oldEngine = join(home, 'old-engine');
+    mkdirSync(oldEngine, { recursive: true });
+    writeFileSync(join(oldEngine, 'x.txt'), 'x');
+    mkdirSync(join(home, '.relic', 'state'), { recursive: true });
+    writeFileSync(join(home, '.relic', 'state', 'pending-engine-removal'), oldEngine);
+    const r = sweepPendingEngineRemoval({ home, env: { HOME: home }, engineRoot: join(home, 'other') });
+    assert.equal(r.ok, true);
+    assert.equal(r.legacy, true);
+    assert.equal(existsSync(oldEngine), false, '旧引擎目录必须删除');
+    assert.equal(existsSync(join(home, '.relic', 'state', 'pending-engine-removal')), false);
   });
 });
